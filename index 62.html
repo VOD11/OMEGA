@@ -1,0 +1,161 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Ω Omega</title>
+<link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark;--bg:#07061a;--panel:#110f2e;--line:#2c2860;--text:#e8e6ff;--mute:#9591c4;--c:#f5c451}
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;background:radial-gradient(circle at 50% -10%,#271d66,var(--bg) 60%) fixed;color:var(--text);font:16px/1.5 'Chakra Petch',sans-serif}
+main{max-width:760px;margin:auto;padding:20px 16px 60px}
+.sigil{width:170px;height:170px;margin:20px auto;display:grid;place-items:center;position:relative;font-size:96px;color:#f5c451;text-shadow:0 0 30px #f5c451}
+.sigil:before,.sigil:after{content:"";position:absolute;inset:0;border-radius:50%;border:2px solid transparent;border-top-color:#f5c451;border-bottom-color:#56e1ff;animation:spin 9s linear infinite}
+.sigil:after{inset:14px;animation-direction:reverse;animation-duration:6s}
+@keyframes spin{to{transform:rotate(360deg)}}
+@media(prefers-reduced-motion:reduce){.sigil:before,.sigil:after{animation:none}}
+h1,h2,h3{margin:.3em 0}h1{text-align:center;letter-spacing:.1em}
+.box{background:var(--panel);border:1px solid var(--line);border-top:2px solid var(--c);padding:16px;margin:14px 0;clip-path:polygon(0 0,calc(100% - 18px) 0,100% 18px,100% 100%,18px 100%,0 calc(100% - 18px))}
+input,select,textarea,button{font:inherit;color:var(--text);background:#0a0922;border:1px solid var(--line);padding:11px;width:100%;margin:5px 0}
+button{cursor:pointer;border-color:var(--c);font-weight:600}
+button:hover,button.on{background:var(--c);color:#07061a}
+:focus-visible{outline:2px solid #56e1ff}
+nav,.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}nav button{flex:1;width:auto}
+.row button{width:auto}
+.money{font-size:2.4rem;font-weight:700;color:var(--c);text-shadow:0 0 20px var(--c);overflow-wrap:anywhere}
+.mute{color:var(--mute)}.pre{white-space:pre-wrap;overflow-wrap:anywhere}
+img{max-width:100%;margin-top:8px}
+header{text-align:center}label{display:inline-flex;gap:5px;margin-right:12px}label input{width:auto}
+</style>
+</head>
+<body>
+<main id="app"><div class="sigil">Ω</div></main>
+<script type="module">
+import {initializeApp} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+import {getAuth,onAuthStateChanged,signInWithEmailAndPassword,createUserWithEmailAndPassword,signOut} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
+import {getFirestore,doc,getDoc,setDoc,updateDoc,deleteDoc,addDoc,getDocs,collection,query,where} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+
+// ▼▼▼ HIER deine Firebase-Konfiguration einfügen ▼▼▼
+const firebaseConfig = {
+  apiKey: "DEIN_API_KEY",
+  authDomain: "DEIN_PROJEKT.firebaseapp.com",
+  projectId: "DEIN_PROJEKT",
+  appId: "DEINE_APP_ID"
+};
+// ▲▲▲
+
+const ADMINS={"panagiotisgrampsas@icloud.com":"Panagiotis","dauvermann.eric@web.de":"Eric"};
+const AREAS={O:["Ω","#f5c451"],D:["Δ","#56e1ff"],G:["Γ","#b48cff"]};
+const TYPES=["Information","Aufgabe","Mission","Bestrafung","Erinnerung"];
+const app=initializeApp(firebaseConfig),auth=getAuth(app),db=getFirestore(app);
+const $=s=>document.querySelector(s);
+const esc=s=>String(s??"").replace(/[&<>"']/g,c=>`&#${c.charCodeAt(0)};`);
+const mail=v=>v.includes("@")?v.trim().toLowerCase():v.trim().toLowerCase()+"@omega.local";
+let me,admin,area,registering;
+const view=h=>$("#app").innerHTML=h;
+const run=async f=>{try{await f()}catch(e){alert("Fehler: "+(e.code||e.message))}};
+
+function login(){
+ view(`<div class="sigil">Ω</div><h1>OMEGA</h1><div class="box">
+ <input id="n" placeholder="Name (nur beim Registrieren)" maxlength="30">
+ <input id="e" placeholder="E-Mail oder Benutzername" autocapitalize="none">
+ <input id="p" type="password" placeholder="Passwort">
+ <button id="in">Anmelden</button><button id="reg">Zugang beantragen</button></div>`);
+ $("#in").onclick=()=>run(()=>signInWithEmailAndPassword(auth,mail($("#e").value),$("#p").value));
+ $("#reg").onclick=()=>run(async()=>{
+  const name=$("#n").value.trim(),email=$("#e").value.trim();
+  if(!name||!email.includes("@"))return alert("Bitte Name und E-Mail eingeben.");
+  registering=true;
+  try{
+   const c=await createUserWithEmailAndPassword(auth,email,$("#p").value);
+   await setDoc(doc(db,"users",c.user.uid),{name,status:"pending",areas:[],country:""});
+  }finally{registering=false}
+  await start(auth.currentUser);
+ });
+}
+
+async function start(u){
+ if(!u)return login();
+ const ref=doc(db,"users",u.uid);
+ admin=!!ADMINS[u.email];
+ let s=await getDoc(ref);
+ if(admin&&!s.exists()){await setDoc(ref,{name:ADMINS[u.email],status:"approved",areas:[],country:""});s=await getDoc(ref)}
+ me=s.data();
+ if(!me||me.status!=="approved"){
+  view(`<div class="sigil">Ω</div><div class="box"><h2>${me?.status==="blocked"?"Zugang gesperrt":"Warte auf Freigabe"}</h2><p>Ein Admin muss dein Konto freischalten.</p><button id="chk">Erneut prüfen</button><button id="out">Abmelden</button></div>`);
+  $("#chk").onclick=()=>run(()=>start(u));$("#out").onclick=()=>signOut(auth);return;
+ }
+ if(admin)me.areas=["O","D","G"];
+ area=me.areas[0];
+ await show();
+}
+
+function shell(body){
+ document.documentElement.style.setProperty("--c",AREAS[area]?.[1]||"#f5c451");
+ view(`<header><div class="mute">${esc(me.country||"Kein Land")}</div><h2>${esc(me.name)}</h2></header>
+ <nav>${me.areas.map(a=>`<button data-a="${a}" class="${a===area?"on":""}">${AREAS[a][0]}</button>`).join("")}
+ ${admin?`<button data-a="X" class="${area==="X"?"on":""}">Spieler</button>`:""}<button id="out">Abmelden</button></nav>${body}`);
+ $("#out").onclick=()=>signOut(auth);
+ document.querySelectorAll("[data-a]").forEach(b=>b.onclick=()=>run(()=>{area=b.dataset.a;return area==="X"?players():show()}));
+}
+
+async function show(){
+ if(!area)return shell(`<div class="box">Dir wurde noch kein Bereich zugewiesen.</div>`);
+ const a=area,info=(await getDoc(doc(db,"areas",a))).data()||{};
+ const posts=(await getDocs(query(collection(db,"posts"),where("area","==",a)))).docs.sort((x,y)=>y.data().time-x.data().time);
+ if(a!==area)return;
+ shell(`<div class="box"><div class="mute">Einnahmen pro Runde in ${AREAS[a][0]}</div><div class="money">${esc(info.income||"Noch offen")}</div><div class="pre">${esc(info.details)}</div></div>
+ ${admin?`<details class="box"><summary>Einnahmen bearbeiten</summary><input id="inc" placeholder="z. B. 5.000 € pro Runde" value="${esc(info.income)}"><textarea id="det" placeholder="Weitere Details">${esc(info.details)}</textarea><button id="si">Speichern</button></details>
+ <details class="box"><summary>Neuer Beitrag</summary><select id="ty">${TYPES.map(t=>`<option>${t}</option>`).join("")}</select><input id="ti" placeholder="Titel"><textarea id="tx" rows="4" placeholder="Text"></textarea><input id="im" type="file" accept="image/*"><button id="sp">Veröffentlichen</button></details>`:""}
+ ${posts.map(d=>{const p=d.data();return `<article class="box"><div class="mute">${esc(p.type)} · ${new Date(p.time).toLocaleDateString("de-DE")}</div><h3>${esc(p.title)}</h3><div class="pre">${esc(p.text)}</div>${p.img?`<img src="${esc(p.img)}" alt="">`:""}${admin?`<button data-del="${d.id}">Löschen</button>`:""}</article>`}).join("")||`<p class="mute">Noch keine Beiträge.</p>`}`);
+ if(!admin)return;
+ $("#si").onclick=()=>run(async()=>{await setDoc(doc(db,"areas",a),{income:$("#inc").value,details:$("#det").value});await show()});
+ $("#sp").onclick=()=>run(async()=>{
+  const title=$("#ti").value.trim();if(!title)return alert("Titel fehlt.");
+  $("#sp").disabled=true;
+  const f=$("#im").files[0];
+  await addDoc(collection(db,"posts"),{area:a,type:$("#ty").value,title,text:$("#tx").value,img:f?await shrink(f):"",time:Date.now()});
+  await show();
+ });
+ document.querySelectorAll("[data-del]").forEach(b=>b.onclick=()=>confirm("Beitrag löschen?")&&run(async()=>{await deleteDoc(doc(db,"posts",b.dataset.del));await show()}));
+}
+
+// Bild verkleinern, damit es in Firestore passt (kein Storage nötig)
+async function shrink(file){
+ const b=await createImageBitmap(file),k=Math.min(1,1100/Math.max(b.width,b.height));
+ const c=document.createElement("canvas");c.width=b.width*k;c.height=b.height*k;
+ c.getContext("2d").drawImage(b,0,0,c.width,c.height);
+ let q=.8,d=c.toDataURL("image/jpeg",q);
+ while(d.length>800000&&q>.2)d=c.toDataURL("image/jpeg",q-=.15);
+ return d;
+}
+
+async function players(){
+ const list=(await getDocs(collection(db,"users"))).docs.sort((a,b)=>(b.data().status==="pending")-(a.data().status==="pending"));
+ shell(`<div class="box"><h3>Konto ohne E-Mail erstellen</h3><input id="nu" placeholder="Benutzername (nur Buchstaben/Zahlen)"><input id="np" placeholder="Passwort (mind. 6 Zeichen)"><button id="mk">Konto erstellen</button></div>
+ ${list.map(d=>{const u=d.data();return `<div class="box" data-u="${d.id}"><div class="mute">${esc(u.country||"Kein Land")}</div><h3>${esc(u.name)}</h3><div class="mute">${{pending:"Wartet auf Freigabe",approved:"Freigeschaltet",blocked:"Gesperrt"}[u.status]}</div>
+ <input class="co" placeholder="Land" value="${esc(u.country)}">
+ ${["D","G"].map(a=>`<label><input type="checkbox" value="${a}" ${u.areas.includes(a)?"checked":""}>${AREAS[a][0]}</label>`).join("")}
+ <div class="row"><button data-s="approved">Akzeptieren / Speichern</button><button data-s="blocked">Sperren</button></div></div>`}).join("")}`);
+ $("#mk").onclick=()=>run(async()=>{
+  const name=$("#nu").value.trim();
+  if(!/^[a-z0-9._-]+$/i.test(name))return alert("Ungültiger Benutzername.");
+  // Zweite App-Instanz, damit der Admin angemeldet bleibt
+  const two=window.two||(window.two=getAuth(initializeApp(firebaseConfig,"two")));
+  const c=await createUserWithEmailAndPassword(two,mail(name),$("#np").value);
+  await setDoc(doc(db,"users",c.user.uid),{name,status:"approved",areas:[],country:""});
+  await signOut(two);await players();
+ });
+ document.querySelectorAll("[data-s]").forEach(b=>b.onclick=()=>run(async()=>{
+  const el=b.closest("[data-u]");
+  await updateDoc(doc(db,"users",el.dataset.u),{status:b.dataset.s,country:el.querySelector(".co").value.trim(),areas:[...el.querySelectorAll(":checked")].map(x=>x.value)});
+  if(el.dataset.u===auth.currentUser.uid)me.country=el.querySelector(".co").value.trim();
+  await players();
+ }));
+}
+
+onAuthStateChanged(auth,u=>{if(!registering)run(()=>start(u))});
+</script>
+</body>
+</html>
